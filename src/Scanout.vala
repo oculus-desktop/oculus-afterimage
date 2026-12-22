@@ -128,21 +128,25 @@ namespace Afterimage {
             return true;
         }
 
-        /** The picture that has the shape of this output, scaled to it when the size is not exact */
+        /**
+         * The picture that has the shape of this output, scaled to it when the size is not exact. Cairo reads the PNG
+         * itself: gdk-pixbuf would start a sandboxed loader, which cannot start inside this service's own sandbox.
+         */
         private bool draw (uint8* mapped, uint32 pitch, int width, int height, Painter.Frame[] frames) {
-            Gdk.Pixbuf? best = null;
+            Cairo.ImageSurface? best = null;
             var best_distance = double.MAX;
             foreach (unowned var frame in frames) {
-                try {
-                    var pixbuf = new Gdk.Pixbuf.from_file (frame.path);
-                    var distance = Math.fabs (Math.log ((double) pixbuf.width / pixbuf.height) - Math.log ((double) width / height))
-                                   + Math.fabs (Math.log ((double) pixbuf.width / width));
-                    if (distance < best_distance) {
-                        best = pixbuf;
-                        best_distance = distance;
-                    }
-                } catch (Error e) {
-                    warning ("Cannot read %s: %s", frame.path, e.message);
+                var surface = new Cairo.ImageSurface.from_png (frame.path);
+                if (surface.status () != Cairo.Status.SUCCESS || surface.get_width () <= 0 || surface.get_height () <= 0) {
+                    warning ("Cannot read %s: %s", frame.path, surface.status ().to_string ());
+                    continue;
+                }
+
+                var distance = Math.fabs (Math.log ((double) surface.get_width () / surface.get_height ()) - Math.log ((double) width / height))
+                               + Math.fabs (Math.log ((double) surface.get_width () / width));
+                if (distance < best_distance) {
+                    best = surface;
+                    best_distance = distance;
                 }
             }
 
@@ -150,27 +154,21 @@ namespace Afterimage {
                 return false;
             }
 
-            if (best.width != width || best.height != height) {
-                best = best.scale_simple (width, height, Gdk.InterpType.BILINEAR);
-                if (best == null) {
-                    return false;
-                }
+            var target = new Cairo.ImageSurface (Cairo.Format.RGB24, width, height);
+            var context = new Cairo.Context (target);
+            if (best.get_width () != width || best.get_height () != height) {
+                context.scale ((double) width / best.get_width (), (double) height / best.get_height ());
             }
 
-            unowned uint8[] source = best.get_pixels ();
-            var channels = best.n_channels;
+            context.set_source_surface (best, 0, 0);
+            context.paint ();
+            target.flush ();
+
+            // RGB24 is XRGB8888, exactly what the dumb buffer holds; both are native endian
+            unowned uint8[] source = target.get_data ();
+            var stride = target.get_stride ();
             for (var row = 0; row < height; row++) {
-                var line = mapped + (size_t) row * pitch;
-                var offset = row * best.rowstride;
-                for (var column = 0; column < width; column++) {
-                    // XRGB8888 is B, G, R, X in memory on little endian
-                    line[0] = source[offset + 2];
-                    line[1] = source[offset + 1];
-                    line[2] = source[offset];
-                    line[3] = 0;
-                    line += 4;
-                    offset += channels;
-                }
+                Memory.copy (mapped + (size_t) row * pitch, (uint8*) source + (size_t) row * stride, (size_t) width * 4);
             }
 
             return true;
