@@ -11,6 +11,7 @@
 namespace Afterimage {
     public const string FRAME_DIRECTORY = "/run/oculus-afterimage";
     private const uint TIMEOUT = 30;
+    private const int64 MASTER_HOLD_MS = 4000;
 
     public class Service : Object {
         private string frame_directory;
@@ -22,6 +23,28 @@ namespace Afterimage {
 
         public Service (string frame_directory) {
             this.frame_directory = frame_directory;
+            scanout.shown_everywhere.connect (watch_for_compositor);
+        }
+
+        private uint watch_id = 0;
+
+        /**
+         * The frame is on the screen and this is master. Keep it until the user's compositor is starting (it takes master
+         * itself, through logind, and cannot while this has it); a session that is not Pantheon's never shows one, so
+         * give up after a while.
+         */
+        private void watch_for_compositor () {
+            var started = GLib.get_monotonic_time ();
+            var greetd = greetd_uid ();
+            watch_id = Timeout.add (3, () => {
+                if (Watch.user_compositor_running (greetd) || GLib.get_monotonic_time () - started > MASTER_HOLD_MS * 1000) {
+                    watch_id = 0;
+                    scanout.let_go_of_master ();
+                    return Source.REMOVE;
+                }
+
+                return Source.CONTINUE;
+            });
         }
 
         /** A line from a client, and who sent it */
@@ -68,16 +91,22 @@ namespace Afterimage {
 
             // Before the compositor lets go: the console must not take the screen back in between
             console.unbind ();
+            console.hold_terminal ();
             holding = true;
             timeout_id = Timeout.add_seconds (TIMEOUT, () => {
                 timeout_id = 0;
-                release ();
+                release (true);
                 return Source.REMOVE;
             });
             return "ready";
         }
 
-        public void release () {
+        public void release (bool timed_out = false) {
+            if (watch_id != 0) {
+                Source.remove (watch_id);
+                watch_id = 0;
+            }
+
             if (timeout_id != 0) {
                 Source.remove (timeout_id);
                 timeout_id = 0;
@@ -89,6 +118,7 @@ namespace Afterimage {
             }
 
             // The next compositor owns the display by now, so the console coming back is not seen
+            console.release_terminal (timed_out);
             console.rebind ();
 
             // The directory belongs to greetd, who is gone by now; the frames are only for this one handoff

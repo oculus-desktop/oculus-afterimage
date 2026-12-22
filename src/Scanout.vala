@@ -20,6 +20,7 @@ namespace Afterimage {
             public uint32[] connectors;
             public Drm.ModeInfo mode;
             public bool shown;
+            public bool master;
         }
 
         private Output[] outputs = {};
@@ -184,8 +185,8 @@ namespace Afterimage {
 
                 if (Drm.set_master (output.fd) == 0) {
                     Drm.set_crtc (output.fd, output.crtc_id, output.framebuffer, 0, 0, output.connectors, output.connectors.length, ref output.mode);
-                    // Not kept: the next compositor has to be able to take it
-                    Drm.drop_master (output.fd);
+                    // Kept, so the console cannot be put back in between; let_go_of_master () is for the next compositor
+                    output.master = true;
                     output.shown = true;
                 } else {
                     pending++;
@@ -201,6 +202,16 @@ namespace Afterimage {
             return Source.CONTINUE;
         }
 
+        /** The next compositor needs master now. What is on screen stays on screen. */
+        public void let_go_of_master () {
+            foreach (unowned var output in outputs) {
+                if (output.master) {
+                    Drm.drop_master (output.fd);
+                    output.master = false;
+                }
+            }
+        }
+
         /** Lets go of the displays. Once nobody else has them open the kernel restores the console. */
         public void release () {
             if (poll_id != 0) {
@@ -208,6 +219,7 @@ namespace Afterimage {
                 poll_id = 0;
             }
 
+            let_go_of_master ();
             foreach (var fd in fds) {
                 Posix.close (fd);
             }

@@ -7,6 +7,8 @@ namespace Afterimage {
     public class Console : Object {
         private const string DIRECTORY = "/sys/class/vtconsole";
         private string[] unbound = {};
+        private int vt = -1;
+        private uint vt_poll = 0;
 
         /** Stops the console drawing on the framebuffer. False when there is none to stop. */
         public bool unbind () {
@@ -25,6 +27,53 @@ namespace Afterimage {
             }
 
             return unbound.length > 0;
+        }
+
+        /**
+         * Keeps the virtual terminal in graphics mode: while it is, the console refuses font changes, and
+         * systemd-vconsole-setup, which runs when the greeter's session ends, is what makes the kernel take the console
+         * over, and so draw it, when it was not drawing yet. logind puts the terminal back to text at that same moment,
+         * so it is set again until the session's compositor is up.
+         */
+        public void hold_terminal () {
+            if (vt >= 0) {
+                return;
+            }
+
+            var active = read_text ("/sys/class/tty/tty0/active");
+            vt = Posix.open ("/dev/" + (active != "" ? active : "tty1"), Posix.O_RDWR | Posix.O_NOCTTY);
+            if (vt < 0) {
+                return;
+            }
+
+            set_graphics ();
+            vt_poll = Timeout.add (10, () => {
+                set_graphics ();
+                return Source.CONTINUE;
+            });
+        }
+
+        private void set_graphics () {
+            // KDSETMODE, KD_GRAPHICS
+            Posix.ioctl (vt, 0x4B3A, 1);
+        }
+
+        /** Lets go of the terminal; back_to_text when no session took it over */
+        public void release_terminal (bool back_to_text) {
+            if (vt_poll != 0) {
+                Source.remove (vt_poll);
+                vt_poll = 0;
+            }
+
+            if (vt >= 0) {
+                if (back_to_text) {
+                    // KD_TEXT
+                    Posix.ioctl (vt, 0x4B3A, 0);
+                }
+
+                Posix.close (vt);
+                vt = -1;
+            }
         }
 
         /** Gives the console back what it was given up */
