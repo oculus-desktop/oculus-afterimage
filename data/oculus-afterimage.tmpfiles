@@ -1,0 +1,2 @@
+# Where the greeter's compositor leaves the last frame and the socket is made; greetd writes, everyone reads
+d /run/oculus-afterimage 0755 greetd greetd -

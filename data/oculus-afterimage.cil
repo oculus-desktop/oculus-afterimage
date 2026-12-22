@@ -1,0 +1,5 @@
+; Loaded into the policy at image build time (see the image's Containerfile).
+; The greeter's compositor (xdm_t) leaves its last frame in /run/oculus-afterimage and asks the helper's socket to put it on
+; the screen; the helper (a root service, unconfined_service_t) is not restricted otherwise.
+(filecon "/run/oculus-afterimage(/.*)?" any (system_u object_r xdm_var_run_t ((s0) (s0))))
+(allow xdm_t unconfined_service_t (unix_stream_socket (connectto)))

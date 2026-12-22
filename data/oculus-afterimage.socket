@@ -1,0 +1,11 @@
+[Unit]
+Description=Frame holder between the greeter and the session (socket)
+
+[Socket]
+ListenStream=/run/oculus-afterimage/hold.sock
+# Anyone may ask. The service checks who: the greeter's compositor (greetd) may hold, a person's session may release.
+SocketMode=0666
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target
