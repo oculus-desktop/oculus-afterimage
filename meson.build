@@ -11,7 +11,7 @@ add_project_arguments('-D_GNU_SOURCE', language: 'c')
 glib_dep = dependency('glib-2.0', version: '>= 2.80')
 gio_dep = dependency('gio-2.0')
 gio_unix_dep = dependency('gio-unix-2.0')
-cairo_dep = dependency('cairo')
+cairo_dep = [dependency('cairo'), dependency('cairo-gobject')]
 posix_dep = meson.get_compiler('vala').find_library('posix')
 # Not dependency(): meson would pass --pkg libdrm to valac, and libdrm has no Vala binding (vapi/drm.vapi is ours)
 add_project_arguments(run_command('pkg-config', '--cflags', 'libdrm', check: true).stdout().split(), language: 'c')
