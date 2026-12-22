@@ -7,6 +7,8 @@ Conflicts=kmsconvt@tty1.service
 [Service]
 Type=simple
 ExecStart=@libexecdir@/oculus-afterimage
+# Dying with the console unbound would leave no text console at all
+ExecStopPost=-@libexecdir@/oculus-afterimage --rebind-console
 # It must outlive the greeter's compositor, so it is not part of greetd's cgroup, and it stops itself
 TimeoutStopSec=5
 NoNewPrivileges=true

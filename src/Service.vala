@@ -15,6 +15,7 @@ namespace Afterimage {
     public class Service : Object {
         private string frame_directory;
         private Scanout scanout = new Scanout ();
+        private Console console = new Console ();
         private bool holding = false;
         private uint timeout_id = 0;
         public signal void finished ();
@@ -65,6 +66,8 @@ namespace Afterimage {
                 return "failed: no display could be held";
             }
 
+            // Before the compositor lets go: the console must not take the screen back in between
+            console.unbind ();
             holding = true;
             timeout_id = Timeout.add_seconds (TIMEOUT, () => {
                 timeout_id = 0;
@@ -84,6 +87,9 @@ namespace Afterimage {
                 holding = false;
                 scanout.release ();
             }
+
+            // The next compositor owns the display by now, so the console coming back is not seen
+            console.rebind ();
 
             // The directory belongs to greetd, who is gone by now; the frames are only for this one handoff
             try {

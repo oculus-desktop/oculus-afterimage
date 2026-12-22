@@ -22,7 +22,7 @@ libexecdir = get_option('prefix') / get_option('libexecdir')
 unitdir = get_option('prefix') / 'lib' / 'systemd' / 'system'
 
 deps = [glib_dep, gio_dep, gio_unix_dep, cairo_dep, posix_dep, drm_dep]
-core_sources = files('src/Painter.vala', 'src/Scanout.vala') + drm_vapi
+core_sources = files('src/Painter.vala', 'src/Scanout.vala', 'src/Console.vala') + drm_vapi
 
 executable(
     'oculus-afterimage',
