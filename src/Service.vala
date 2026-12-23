@@ -5,6 +5,8 @@
  *             monitor and while it still owns the display. Paints them into the framebuffer and answers "ready", or
  *             "failed: <why>" (then nothing has changed, and the login goes on as it always did).
  *   release   From the user's compositor once it shows the same frame itself. Hands the console back.
+ *   shown     From the first compositor of a boot (the greeter's) once its first picture is on the screen: the boot
+ *             splash, which has been keeping that picture's place, can end.
  *
  * Whatever happens, the console comes back after TIMEOUT seconds.
  */
@@ -57,6 +59,11 @@ namespace Afterimage {
                     }
 
                     return hold ();
+                case "shown":
+                    // Whoever's compositor came first at boot (the first-boot setup has a user of its own). It does
+                    // nothing once the splash has gone
+                    end_splash ();
+                    return "ok";
                 case "release":
                     // A person's session, or root
                     if (uid != 0 && uid < 1000) {
@@ -73,6 +80,32 @@ namespace Afterimage {
         private static uint32 greetd_uid () {
             unowned var entry = Posix.getpwnam ("greetd");
             return entry != null ? (uint32) entry.pw_uid : uint32.MAX;
+        }
+
+        /**
+         * Plymouth listens on an abstract socket, which this service's private network does not reach: a unit of its
+         * own asks it to quit.
+         */
+        private void end_splash () {
+            try {
+                Process.spawn_async (
+                    null, { "systemctl", "--no-block", "start", "oculus-splash-quit.service" }, null,
+                    SpawnFlags.SEARCH_PATH, null, null
+                );
+            } catch (SpawnError e) {
+                warning ("Cannot end the boot splash: %s", e.message);
+            }
+
+            // Nothing is held, so there is nothing to stay for. After the answer has gone out
+            if (!holding) {
+                Timeout.add_seconds (1, () => {
+                    if (!holding) {
+                        finished ();
+                    }
+
+                    return Source.REMOVE;
+                });
+            }
         }
 
         public string hold () {

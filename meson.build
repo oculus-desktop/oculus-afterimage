@@ -22,7 +22,7 @@ libexecdir = get_option('prefix') / get_option('libexecdir')
 unitdir = get_option('prefix') / 'lib' / 'systemd' / 'system'
 
 deps = [glib_dep, gio_dep, gio_unix_dep, cairo_dep, posix_dep, drm_dep]
-core_sources = files('src/Painter.vala', 'src/Scanout.vala', 'src/Console.vala', 'src/Watch.vala') + drm_vapi
+core_sources = files('src/Painter.vala', 'src/Snapshot.vala', 'src/Scanout.vala', 'src/Console.vala', 'src/Watch.vala') + drm_vapi
 
 executable(
     'oculus-afterimage',
@@ -38,6 +38,12 @@ conf = configuration_data()
 conf.set('libexecdir', libexecdir)
 configure_file(input: 'data/oculus-afterimage.service.in', output: 'oculus-afterimage.service', configuration: conf, install_dir: unitdir)
 install_data('data/oculus-afterimage.socket', install_dir: unitdir)
+install_data(
+    'data/oculus-splash-quit.service',
+    'data/oculus-splash-failsafe.service',
+    'data/oculus-splash-failsafe.timer',
+    install_dir: unitdir
+)
 install_data('data/oculus-afterimage.tmpfiles', install_dir: get_option('prefix') / 'lib' / 'tmpfiles.d', rename: 'oculus-afterimage.conf')
 
 install_data('data/oculus-afterimage.cil', install_dir: get_option('prefix') / 'share' / 'oculus' / 'selinux')

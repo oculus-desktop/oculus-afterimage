@@ -1,0 +1,6 @@
+[Unit]
+Description=A boot splash must not hide the console for ever
+
+[Timer]
+OnActiveSec=20
+AccuracySec=1

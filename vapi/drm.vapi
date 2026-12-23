@@ -41,6 +41,19 @@ namespace Drm {
         public uint32 crtc_id;
     }
 
+    [CCode (cname = "drmModeFB", free_function = "drmModeFreeFB", has_type_id = false)]
+    [Compact]
+    public class Framebuffer {
+        public uint32 width;
+        public uint32 height;
+        public uint32 pitch;
+        public uint32 bpp;
+        public uint32 depth;
+        public uint32 handle;
+    }
+
+    [CCode (cname = "drmModeGetFB")]
+    public Framebuffer? get_fb (int fd, uint32 buffer_id);
     [CCode (cname = "drmModeGetResources")]
     public Resources? get_resources (int fd);
     [CCode (cname = "drmModeGetCrtc")]

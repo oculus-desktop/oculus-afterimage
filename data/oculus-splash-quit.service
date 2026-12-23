@@ -1,0 +1,7 @@
+[Unit]
+Description=End the boot splash, leaving its picture to the login screen
+Documentation=file:///usr/share/doc/oculus-afterimage/README.md
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/plymouth quit --retain-splash

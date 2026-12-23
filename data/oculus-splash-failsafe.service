@@ -1,0 +1,8 @@
+[Unit]
+Description=End a boot splash that the login screen never replaced
+Documentation=file:///usr/share/doc/oculus-afterimage/README.md
+
+[Service]
+Type=oneshot
+# Without --retain-splash, so the console comes back. Fails, harmlessly, when Plymouth has already gone
+ExecStart=-/usr/bin/plymouth quit

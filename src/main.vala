@@ -6,11 +6,17 @@
  *   oculus-afterimage --paint FILE ...       hold the picture on every active output once the compositor lets go,
  *                                            until a line arrives on stdin (tests/hardware-spike.sh)
  *   oculus-afterimage --rebind-console       give the console back, for when the service died holding it
+ *   oculus-afterimage --from-splash          before the greeter starts: have Plymouth let go of the display and keep a
+ *                                            copy of what it shows, for the greeter's compositor to start with
  */
 int main (string[] args) {
     if (args.length == 2 && args[1] == "--rebind-console") {
         Afterimage.Console.rebind_all ();
         return 0;
+    }
+
+    if (args.length == 2 && args[1] == "--from-splash") {
+        return Afterimage.Snapshot.from_splash (Afterimage.FRAME_DIRECTORY);
     }
 
     if (args.length >= 3 && args[1] == "--paint") {
