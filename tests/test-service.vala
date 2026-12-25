@@ -5,6 +5,9 @@
 
 /* The handoff and the boot splash against the fake hardware in fake-hardware.c */
 
+[CCode (cname = "g_assert_cmpint", cheader_filename = "glib.h")]
+extern void assert_cmpint64 (int64 n1, CompareOperator cmp, int64 n2);
+
 extern int fake_master_free;
 extern int fake_master_held;
 extern int fake_crtcs_shown;
@@ -49,7 +52,7 @@ delegate bool Condition ();
 void wait_for (Condition condition) {
     var deadline = get_monotonic_time () + 5 * TimeSpan.SECOND;
     while (!condition ()) {
-        assert (get_monotonic_time () < deadline);
+        assert_cmpint64 (get_monotonic_time (), CompareOperator.LT, deadline);
         MainContext.default ().iteration (false);
         Thread.usleep (1000);
     }
@@ -60,7 +63,7 @@ void red_frame (string path, int width, int height) {
     var context = new Cairo.Context (surface);
     context.set_source_rgb (1, 0, 0);
     context.paint ();
-    assert (surface.write_to_png (path) == Cairo.Status.SUCCESS);
+    assert_cmpint (surface.write_to_png (path), CompareOperator.EQ, Cairo.Status.SUCCESS);
 }
 
 const string CONSOLE = "/sys/class/vtconsole/vtcon1/bind";
@@ -72,25 +75,26 @@ void test_requests () {
     service.finished.connect (() => finished++);
 
     /* Only the greeter or root may put a picture up, and only people or root take it down */
-    assert (service.handle ("hold", 1001) == "failed: not allowed");
-    assert (service.handle ("release", 500) == "failed: not allowed");
-    assert (service.handle ("dance", 0) == "failed: unknown request");
-    assert (service.handle ("hold\n", 967) == "failed: no frames");
+    assert_cmpstr (service.handle ("hold", 1001), CompareOperator.EQ, "failed: not allowed");
+    assert_cmpstr (service.handle ("release", 500), CompareOperator.EQ, "failed: not allowed");
+    assert_cmpstr (service.handle ("dance", 0), CompareOperator.EQ, "failed: unknown request");
+    assert_cmpstr (service.handle ("hold\n", 967), CompareOperator.EQ, "failed: no frames");
 
     put ("/run/frame-0x0.png", "not a picture");
-    assert (service.handle ("hold", 0) == "failed: no display could be held");
-    assert (contents (CONSOLE) == "1");
+    assert_cmpstr (service.handle ("hold", 0), CompareOperator.EQ, "failed: no display could be held");
+    assert_cmpstr (contents (CONSOLE), CompareOperator.EQ, "1");
 
     /* Releasing with nothing held still tidies up */
-    assert (service.handle ("release", 1001) == "released");
-    assert (finished == 1 && !exists ("/run/frame-0x0.png"));
+    assert_cmpstr (service.handle ("release", 1001), CompareOperator.EQ, "released");
+    assert_cmpint (finished, CompareOperator.EQ, 1);
+    assert_false (exists ("/run/frame-0x0.png"));
 }
 
 void test_shown_ends_the_splash () {
     var service = new Afterimage.Service (root + "/run");
     var finished = false;
     service.finished.connect (() => finished = true);
-    assert (service.handle ("shown", 989) == "ok");
+    assert_cmpstr (service.handle ("shown", 989), CompareOperator.EQ, "ok");
     wait_for (() => contents ("/systemctl.log") == "--no-block start oculus-splash-quit.service");
     wait_for (() => finished);
 }
@@ -104,12 +108,13 @@ void test_handoff () {
     /* A picture of another shape is stretched to the screen */
     red_frame (root + "/run/frame-0x0.png", 16, 16);
     fake_master_free = 0;
-    assert (service.handle ("hold", 967) == "ready");
-    assert (service.handle ("hold", 967) == "ready");
+    assert_cmpstr (service.handle ("hold", 967), CompareOperator.EQ, "ready");
+    assert_cmpstr (service.handle ("hold", 967), CompareOperator.EQ, "ready");
 
     /* The console lets go, the terminal stays graphical and the buffer is red */
-    assert (contents (CONSOLE) == "0" && contents (DUMMY) == "1");
-    assert (fake_terminal_mode == 1);
+    assert_cmpstr (contents (CONSOLE), CompareOperator.EQ, "0");
+    assert_cmpstr (contents (DUMMY), CompareOperator.EQ, "1");
+    assert_cmpint (fake_terminal_mode, CompareOperator.EQ, 1);
     uint8[] pixels;
     try {
         FileUtils.get_data (root + "/dev/dri/card0", out pixels);
@@ -117,8 +122,11 @@ void test_handoff () {
         error ("%s", e.message);
     }
 
-    assert (pixels.length == 8 * 4 * 4 && pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 255);
-    assert (pixels[(2 * 8 + 4) * 4 + 2] == 255);
+    assert_cmpint (pixels.length, CompareOperator.EQ, 8 * 4 * 4);
+    assert_cmpint (pixels[0], CompareOperator.EQ, 0);
+    assert_cmpint (pixels[1], CompareOperator.EQ, 0);
+    assert_cmpint (pixels[2], CompareOperator.EQ, 255);
+    assert_cmpint (pixels[(2 * 8 + 4) * 4 + 2], CompareOperator.EQ, 255);
 
     /* Nothing goes on screen while the greeter's compositor has the display */
     for (var i = 0; i < 20; i++) {
@@ -126,10 +134,10 @@ void test_handoff () {
         Thread.usleep (1000);
     }
 
-    assert (fake_crtcs_shown == 0);
+    assert_cmpint (fake_crtcs_shown, CompareOperator.EQ, 0);
     fake_master_free = 1;
     wait_for (() => fake_crtcs_shown == 1);
-    assert (fake_master_held == 1);
+    assert_cmpint (fake_master_held, CompareOperator.EQ, 1);
 
     /* The greeter's own gala is not the one being waited for; a person's is */
     put ("/proc/100/comm", "gala\n");
@@ -139,41 +147,45 @@ void test_handoff () {
         Thread.usleep (1000);
     }
 
-    assert (fake_master_held == 1);
+    assert_cmpint (fake_master_held, CompareOperator.EQ, 1);
     put ("/proc/200/comm", "gala\n");
     put ("/proc/200/uid", "1001");
     wait_for (() => fake_master_held == 0);
 
-    assert (service.handle ("release", 1001) == "released");
-    assert (finished && contents (CONSOLE) == "1" && !exists ("/run/frame-0x0.png"));
+    assert_cmpstr (service.handle ("release", 1001), CompareOperator.EQ, "released");
+    assert_true (finished);
+    assert_cmpstr (contents (CONSOLE), CompareOperator.EQ, "1");
+    assert_false (exists ("/run/frame-0x0.png"));
     /* The session owns the terminal by then */
-    assert (fake_terminal_mode == 1);
+    assert_cmpint (fake_terminal_mode, CompareOperator.EQ, 1);
 }
 
 void test_timed_out_release () {
     var service = new Afterimage.Service (root + "/run");
     red_frame (root + "/run/frame-0x0.png", 8, 4);
-    assert (service.handle ("hold", 0) == "ready");
+    assert_cmpstr (service.handle ("hold", 0), CompareOperator.EQ, "ready");
     service.release (true);
-    assert (fake_terminal_mode == 0 && contents (CONSOLE) == "1");
+    assert_cmpint (fake_terminal_mode, CompareOperator.EQ, 0);
+    assert_cmpstr (contents (CONSOLE), CompareOperator.EQ, "1");
 }
 
 void test_rebind_all () {
     put (CONSOLE, "0");
     put (DUMMY, "0");
     Afterimage.Console.rebind_all ();
-    assert (contents (CONSOLE) == "1" && contents (DUMMY) == "0");
+    assert_cmpstr (contents (CONSOLE), CompareOperator.EQ, "1");
+    assert_cmpstr (contents (DUMMY), CompareOperator.EQ, "0");
 }
 
 void test_splash_snapshot () {
     put ("/run/boot-1x1-0.png", "left over");
     /* No splash: only the leftovers go */
     program ("plymouth", "exit 1");
-    assert (Afterimage.Snapshot.from_splash (root + "/run") == 0);
-    assert (!exists ("/run/boot-1x1-0.png"));
+    assert_cmpint (Afterimage.Snapshot.from_splash (root + "/run"), CompareOperator.EQ, 0);
+    assert_false (exists ("/run/boot-1x1-0.png"));
 
     program ("plymouth", "[ \"$1\" = --ping ]");
-    assert (Afterimage.Snapshot.from_splash (root + "/run") == 1);
+    assert_cmpint (Afterimage.Snapshot.from_splash (root + "/run"), CompareOperator.EQ, 1);
 
     /* The splash is on the screen: a blue one */
     var screen = new uint8[8 * 4 * 4];
@@ -188,11 +200,15 @@ void test_splash_snapshot () {
     }
 
     program ("plymouth", "exit 0");
-    assert (Afterimage.Snapshot.from_splash (root + "/run") == 0);
+    assert_cmpint (Afterimage.Snapshot.from_splash (root + "/run"), CompareOperator.EQ, 0);
     var kept = new Cairo.ImageSurface.from_png (root + "/run/boot-8x4-0.png");
-    assert (kept.status () == Cairo.Status.SUCCESS && kept.get_width () == 8 && kept.get_height () == 4);
+    assert_cmpint (kept.status (), CompareOperator.EQ, Cairo.Status.SUCCESS);
+    assert_cmpint (kept.get_width (), CompareOperator.EQ, 8);
+    assert_cmpint (kept.get_height (), CompareOperator.EQ, 4);
     unowned uint8[] data = kept.get_data ();
-    assert (data[0] == 255 && data[1] == 0 && data[2] == 0);
+    assert_cmpint (data[0], CompareOperator.EQ, 255);
+    assert_cmpint (data[1], CompareOperator.EQ, 0);
+    assert_cmpint (data[2], CompareOperator.EQ, 0);
 }
 
 int main (string[] args) {
