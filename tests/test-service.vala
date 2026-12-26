@@ -162,6 +162,7 @@ void test_handoff () {
 
 void test_timed_out_release () {
     var service = new Afterimage.Service (root + "/run");
+    put ("/dev/dri/card0", "");
     red_frame (root + "/run/frame-0x0.png", 8, 4);
     assert_cmpstr (service.handle ("hold", 0), CompareOperator.EQ, "ready");
     service.release (true);
@@ -188,6 +189,7 @@ void test_splash_snapshot () {
     assert_cmpint (Afterimage.Snapshot.from_splash (root + "/run"), CompareOperator.EQ, 1);
 
     /* The splash is on the screen: a blue one */
+    put ("/dev/dri/card0", "");
     var screen = new uint8[8 * 4 * 4];
     for (var i = 0; i < screen.length; i += 4) {
         screen[i] = 255;
@@ -211,18 +213,38 @@ void test_splash_snapshot () {
     assert_cmpint (data[2], CompareOperator.EQ, 0);
 }
 
-int main (string[] args) {
-    Test.init (ref args);
-    Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
+void remove_tree (string path) {
+    if (FileUtils.test (path, FileTest.IS_DIR) && !FileUtils.test (path, FileTest.IS_SYMLINK)) {
+        try {
+            var dir = Dir.open (path);
+            unowned string? name;
+            while ((name = dir.read_name ()) != null) {
+                remove_tree (Path.build_filename (path, name));
+            }
+        } catch (FileError e) {
+            error ("%s", e.message);
+        }
+    }
+    FileUtils.remove (path);
+}
 
+string original_path;
+
+/* The fixture of every case: a fake root of its own, with a console on a second terminal, and nothing done yet to the
+ * fake hardware */
+void root_up () {
     try {
         root = DirUtils.make_tmp ("afterimage-XXXXXX");
     } catch (Error e) {
         error ("%s", e.message);
     }
 
+    fake_master_free = 0;
+    fake_master_held = 0;
+    fake_crtcs_shown = 0;
+    fake_terminal_mode = -1;
     Environment.set_variable ("FAKE_ROOT", root, true);
-    Environment.set_variable ("PATH", root + "/bin:" + Environment.get_variable ("PATH"), true);
+    Environment.set_variable ("PATH", root + "/bin:" + original_path, true);
     program ("systemctl", "echo \"$@\" > " + root + "/systemctl.log");
     put (CONSOLE, "1");
     put ("/sys/class/vtconsole/vtcon1/name", "(M) frame buffer device\n");
@@ -231,12 +253,31 @@ int main (string[] args) {
     put ("/sys/class/tty/tty0/active", "tty2\n");
     put ("/dev/tty2", "");
     DirUtils.create (root + "/run", 0700);
+}
 
-    Test.add_func ("/afterimage/requests", test_requests);
-    Test.add_func ("/afterimage/shown", test_shown_ends_the_splash);
-    Test.add_func ("/afterimage/handoff", test_handoff);
-    Test.add_func ("/afterimage/timed-out", test_timed_out_release);
-    Test.add_func ("/afterimage/rebind-all", test_rebind_all);
-    Test.add_func ("/afterimage/splash", test_splash_snapshot);
+void root_down () {
+    var finished = root;
+    Environment.unset_variable ("FAKE_ROOT");
+    Environment.set_variable ("PATH", original_path, true);
+    remove_tree (finished);
+}
+
+void add_case (TestSuite suite, string name, owned TestFixtureFunc test) {
+    suite.add (new TestCase (name, root_up, (owned) test, root_down));
+}
+
+int main (string[] args) {
+    Test.init (ref args);
+    Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
+
+    original_path = Environment.get_variable ("PATH");
+    var suite = new TestSuite ("afterimage");
+    add_case (suite, "requests", test_requests);
+    add_case (suite, "shown", test_shown_ends_the_splash);
+    add_case (suite, "handoff", test_handoff);
+    add_case (suite, "timed-out", test_timed_out_release);
+    add_case (suite, "rebind-all", test_rebind_all);
+    add_case (suite, "splash", test_splash_snapshot);
+    TestSuite.get_root ().add_suite ((owned) suite);
     return Test.run ();
 }
